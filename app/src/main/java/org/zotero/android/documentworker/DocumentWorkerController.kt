@@ -56,6 +56,15 @@ class DocumentWorkerController @Inject constructor(
         return File(fileStore.sdtCacheDirectory(), "$sourceHash.sdt")
     }
 
+    /** Plain text of a PDF (pages separated by `\f`), extracted on-device by the document worker. */
+    suspend fun getFulltext(
+        file: File,
+        maxPages: Int? = null,
+        password: String? = null,
+    ): DocumentWorkerWebCallChainExecutor.FulltextResult = withContext(dispatchers.io) {
+        ensureExecutor().getFulltext(file = file, maxPages = maxPages, password = password)
+    }
+
     suspend fun getOrGenerateSDTPack(
         file: File,
         contentType: String = "application/pdf",

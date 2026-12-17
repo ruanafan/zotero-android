@@ -13,6 +13,8 @@ import org.zotero.android.uicomponents.Strings
 
 private const val MENU_ITEM_ID_HIGHLIGHT = Menu.FIRST + 1000
 private const val MENU_ITEM_ID_UNDERLINE = Menu.FIRST + 1001
+private const val MENU_ITEM_ID_TRANSLATE = Menu.FIRST + 1002
+private const val MENU_ITEM_ID_ASK_AI = Menu.FIRST + 1003
 
 class ReaderWevViewSelectActionModeCallback(
     private val context: Context,
@@ -67,9 +69,25 @@ class ReaderWevViewSelectActionModeCallback(
             Menu.NONE,
             context.getString(Strings.pdf_underline)
         )
+        menu.add(
+            Menu.NONE,
+            MENU_ITEM_ID_TRANSLATE,
+            Menu.NONE,
+            context.getString(Strings.reader_translate_selection)
+        )
+        menu.add(
+            Menu.NONE,
+            MENU_ITEM_ID_ASK_AI,
+            Menu.NONE,
+            context.getString(Strings.reader_ai_ask)
+        )
 
         for (item in menuItems) {
-            if (item.itemId != MENU_ITEM_ID_HIGHLIGHT && item.itemId != MENU_ITEM_ID_UNDERLINE) {
+            if (item.itemId != MENU_ITEM_ID_HIGHLIGHT &&
+                item.itemId != MENU_ITEM_ID_UNDERLINE &&
+                item.itemId != MENU_ITEM_ID_TRANSLATE &&
+                item.itemId != MENU_ITEM_ID_ASK_AI
+            ) {
                 menu.add(item.groupId, item.itemId, orderIndex++, item.title).intent = item.intent
             }
         }
@@ -87,6 +105,19 @@ class ReaderWevViewSelectActionModeCallback(
 
             MENU_ITEM_ID_UNDERLINE -> {
                 delegate()?.onUnderline()
+                mode.finish()
+                true
+            }
+
+            MENU_ITEM_ID_TRANSLATE -> {
+                // Must run before mode.finish(), which clears the selection.
+                delegate()?.onTranslate()
+                mode.finish()
+                true
+            }
+
+            MENU_ITEM_ID_ASK_AI -> {
+                delegate()?.onAskAi()
                 mode.finish()
                 true
             }

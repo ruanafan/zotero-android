@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_translate_selection">翻译</string>
+    <string name="reader_translate_title">翻译</string>
+    <string name="reader_translate_source">原文</string>
+    <string name="reader_translate_loading">正在翻译…</string>
+    <string name="reader_translate_failed">翻译失败：%1$s</string>
+    <string name="reader_translate_copy">复制</string>
+    <string name="reader_translate_copied">已复制译文</string>
+    <string name="reader_translate_retry">重试</string>
+    <string name="reader_translate_settings">翻译设置</string>
+    <string name="reader_translate_save">保存并翻译</string>
+    <string name="reader_translate_cancel">取消</string>
+    <string name="reader_translate_service">翻译服务</string>
+    <string name="reader_translate_target_language">目标语言</string>
+    <string name="reader_translate_service_google">Google（免密钥）</string>
+    <string name="reader_translate_service_deepl">DeepL API</string>
+    <string name="reader_translate_service_deeplx">DeepLX（自建）</string>
+    <string name="reader_translate_service_openai">大模型（AI 助手同款）</string>
+    <string name="reader_translate_api_key">API 密钥</string>
+    <string name="reader_translate_endpoint">接口地址</string>
+    <string name="reader_translate_model">模型</string>
+    <string name="reader_translate_deepl_hint">免费版密钥以 \":fx\" 结尾。</string>
+    <string name="reader_translate_deeplx_hint">例如 http://my-pc.local:1188/translate。明文 HTTP 只允许 .local / home.arpa 域名，IP 地址或其他主机请用 HTTPS。</string>
+    <string name="reader_translate_openai_hint">支持 OpenAI、DeepSeek、通义千问、Ollama 等 /chat/completions 接口，也可填基础地址如 https://api.deepseek.com/v1。</string>
+    <string name="reader_translate_google_hint">使用非官方的 Google 翻译网页接口，可能被限流，部分网络环境下无法访问。</string>
+    <string name="reader_translate_missing_config">请先配置所选翻译服务。</string>
+
+    <!-- AI assistant (ported from MuiseDestiny/zotero-gpt) -->
+    <string name="reader_translate_llm_shared_hint">与 AI 助手共用同一套模型配置。</string>
+    <string name="reader_ai_ask">问 AI</string>
+    <string name="reader_ai_title">AI 助手</string>
+    <string name="reader_ai_settings">AI 设置</string>
+    <string name="reader_ai_clear">清空</string>
+    <string name="reader_ai_empty_hint">可以就这篇文档提任何问题。点下方标签使用预设提示词：🪐AskPDF 基于全文回答，🌟Translate / ✨Improve writing 作用于选中文字。也支持“翻译…”“润色…”“本文…”等触发词。</string>
+    <string name="reader_ai_input_hint">输入问题…</string>
+    <string name="reader_ai_send">发送</string>
+    <string name="reader_ai_stop">停止</string>
+    <string name="reader_ai_selection_context">选中：%1$s</string>
+    <string name="reader_ai_fulltext_loading">正在提取全文…</string>
+    <string name="reader_ai_fulltext_loaded">全文已加入上下文：%1$d 页，%2$d 字符</string>
+    <string name="reader_ai_fulltext_loaded_truncated">全文已加入上下文（已截断）：%1$d 页，%2$d 字符</string>
+    <string name="reader_ai_fulltext_failed">全文提取失败：%1$s</string>
+    <string name="reader_ai_fulltext_unsupported">全文仅支持 PDF。</string>
+    <string name="reader_ai_fulltext_empty">PDF 中没有可提取的文字（可能是扫描件）</string>
+    <string name="reader_ai_tag_no_content">这个标签没有可用内容：请先选中文字、添加标注或复制内容。</string>
+    <string name="reader_ai_request_failed">请求失败：%1$s</string>
+    <string name="reader_ai_history_messages">每次请求附带的历史消息数</string>
+    <string name="reader_ai_max_fulltext_chars">AskPDF 全文最大字符数</string>
+    <string name="reader_ai_save">保存</string>
+    <string name="reader_ai_import_clipboard">从剪贴板导入（URL / MODEL / KEY 行）</string>
+    <string name="reader_ai_import_failed">剪贴板里没有找到 URL、模型或密钥</string>
+    <string name="reader_ai_import_done">已从剪贴板导入</string>
+    <string name="reader_ai_resolved_url">实际请求地址：%1$s</string>
+    <string name="reader_ai_show_key">显示</string>
+    <string name="reader_ai_hide_key">隐藏</string>
+    <string name="reader_ai_temperature">温度（0–2）</string>
+</resources>

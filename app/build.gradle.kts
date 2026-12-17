@@ -1,3 +1,4 @@
+import java.util.Properties
 import com.github.triplet.gradle.androidpublisher.ResolutionStrategy
 import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 
@@ -42,6 +43,13 @@ android {
         buildConfigField("boolean", "EVENT_AND_CRASH_LOGGING_ENABLED", "false")
         buildConfigField("String", "PSPDFKIT_KEY", "\"\"")
         manifestPlaceholders["enableCrashReporting"] = false
+
+        // Optional local-only defaults for the AI assistant / LLM translation, read from the
+        // git-ignored local.properties (ai.defaultEndpoint, ai.defaultModel, ai.defaultApiKey).
+        // They only pre-fill settings the user has not set in the app yet.
+        buildConfigField("String", "AI_DEFAULT_ENDPOINT", readLocalProperty("ai.defaultEndpoint"))
+        buildConfigField("String", "AI_DEFAULT_MODEL", readLocalProperty("ai.defaultModel"))
+        buildConfigField("String", "AI_DEFAULT_API_KEY", readLocalProperty("ai.defaultApiKey"))
 
         //Making build version components to be accessible from within the app.
         buildConfigField("int", "BUILD_VERSION_MAJOR", "${BuildConfig.version.major}")
@@ -186,6 +194,16 @@ kapt {
 
 hilt {
     enableAggregatingTask = false
+}
+
+fun readLocalProperty(name: String): String {
+    val file = rootProject.file("local.properties")
+    val value = if (file.exists()) {
+        Properties().apply { file.inputStream().use { load(it) } }.getProperty(name, "")
+    } else {
+        ""
+    }
+    return "\"" + value.trim().replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 }
 
 fun readPspdfkitKey() : String {

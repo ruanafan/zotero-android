@@ -40,6 +40,11 @@ class DocumentWorkerWebCallChainExecutor(
     private var currentContinuation: kotlin.coroutines.Continuation<ByteArray>? = null
     private var currentOnProgress: ((Int) -> Unit)? = null
 
+    private val fulltextRequests =
+        java.util.concurrent.ConcurrentHashMap<String, kotlin.coroutines.Continuation<FulltextResult>>()
+
+    data class FulltextResult(val text: String, val extractedPages: Int, val totalPages: Int)
+
     fun start() {
         webViewExecutorScope.launch {
             try {
@@ -89,6 +94,48 @@ class DocumentWorkerWebCallChainExecutor(
                     )
                 }', '${escapeJs(sourceHash)}', $passwordArg)"
             ) {}
+        }
+    }
+
+    /**
+     * Extracts plain text of a PDF with the worker's `pdf.getFulltext` action. The Android bridge
+     * (`bridge.js`) only exposes `generateSDT`, so the call is composed from its global helpers
+     * (`fetchLocal`, `hostQuery`, `sendToPort`). Pages are separated by form feeds (`\f`).
+     */
+    suspend fun getFulltext(file: File, maxPages: Int?, password: String?): FulltextResult {
+        pageLoaded.await()
+        requestIdCounter++
+        val requestId = "fulltext_$requestIdCounter"
+        return suspendCancellableCoroutine { cont ->
+            fulltextRequests[requestId] = cont
+            cont.invokeOnCancellation { fulltextRequests.remove(requestId) }
+            val fileUrl = "file://" + file.absolutePath
+            val passwordArg = if (password != null) "'${escapeJs(password)}'" else "null"
+            val maxPagesArg = maxPages?.toString() ?: "null"
+            val script = """
+                (function(requestId, url, maxPages, password) {
+                    (async function() {
+                        try {
+                            var buf = await fetchLocal(url);
+                            var data = { buf: buf, password: password };
+                            if (maxPages) { data.maxPages = maxPages; }
+                            var result = await hostQuery('pdf.getFulltext', data, [buf]);
+                            sendToPort('fulltextResult', {
+                                requestId: requestId,
+                                text: (result && result.text) || '',
+                                extractedPages: (result && result.extractedPages) || 0,
+                                totalPages: (result && result.totalPages) || 0
+                            });
+                        } catch (error) {
+                            sendToPort('fulltextError', {
+                                requestId: requestId,
+                                message: (error && error.message) || String(error)
+                            });
+                        }
+                    })();
+                })('$requestId', '${escapeJs(fileUrl)}', $maxPagesArg, $passwordArg)
+            """.trimIndent()
+            webViewHandler?.evaluateJavascript("javascript:$script") {}
         }
     }
 
@@ -147,6 +194,28 @@ class DocumentWorkerWebCallChainExecutor(
                             jsonObject["message"]?.asString ?: "Failed to generate SDT"
                         failCurrent(errorMessage)
                     }
+                }
+
+                "fulltextResult" -> {
+                    val jsonObject = bodyElement.asJsonObject
+                    val requestId = jsonObject["requestId"].asString
+                    fulltextRequests.remove(requestId)?.resume(
+                        FulltextResult(
+                            text = jsonObject["text"]?.asString.orEmpty(),
+                            extractedPages = jsonObject["extractedPages"]?.asInt ?: 0,
+                            totalPages = jsonObject["totalPages"]?.asInt ?: 0,
+                        )
+                    )
+                }
+
+                "fulltextError" -> {
+                    val jsonObject = bodyElement.asJsonObject
+                    val requestId = jsonObject["requestId"].asString
+                    fulltextRequests.remove(requestId)?.resumeWithException(
+                        SDTGenerationException(
+                            jsonObject["message"]?.asString ?: "Failed to extract full text"
+                        )
+                    )
                 }
 
                 "logHandler" -> {

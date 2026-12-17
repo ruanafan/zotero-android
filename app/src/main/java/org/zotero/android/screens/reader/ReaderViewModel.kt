@@ -117,6 +117,21 @@ import org.zotero.android.screens.reader.sidebar.data.ReaderSliderOptions
 import org.zotero.android.screens.reader.sidebar.data.ReaderWrapperOutline
 import org.zotero.android.screens.reader.web.ReaderCustomWebView
 import org.zotero.android.screens.reader.web.ReaderSelectionActionModeDelegate
+import org.zotero.android.screens.reader.translate.ReaderTranslationState
+import org.zotero.android.translate.TranslateService
+import org.zotero.android.ai.AiPromptContext
+import org.zotero.android.ai.AiPromptTag
+import org.zotero.android.ai.AiPrompts
+import org.zotero.android.ai.AiSettingsStore
+import org.zotero.android.ai.LlmClient
+import org.zotero.android.ai.data.AiSettings
+import org.zotero.android.ai.data.ChatMessage
+import org.zotero.android.ai.data.LlmConfig
+import org.zotero.android.screens.reader.ai.FulltextStatus
+import org.zotero.android.screens.reader.ai.ReaderAiMessage
+import org.zotero.android.screens.reader.ai.ReaderAiState
+import org.zotero.android.translate.TranslateSettingsStore
+import org.zotero.android.translate.data.TranslateSettings
 import org.zotero.android.screens.reader.web.ReaderWebCallChainEventStream
 import org.zotero.android.screens.reader.web.ReaderWebCallChainExecutor
 import org.zotero.android.screens.tagpicker.data.TagPickerArgs
@@ -167,6 +182,10 @@ class ReaderViewModel @Inject constructor(
     private val progressHandler: SyncProgressHandler,
     private val documentWorkerController: DocumentWorkerController,
     private val pdfWorkerExportController: PdfWorkerExportController,
+    private val translateService: TranslateService,
+    private val translateSettingsStore: TranslateSettingsStore,
+    private val llmClient: LlmClient,
+    private val aiSettingsStore: AiSettingsStore,
 
     stateHandle: SavedStateHandle,
 ) : BaseViewModel2<ReaderViewState, ReaderViewEffect>(ReaderViewState())  {
@@ -504,6 +523,14 @@ class ReaderViewModel @Inject constructor(
 
             override fun onUnderline() {
                 this@ReaderViewModel.onUnderline()
+            }
+
+            override fun onTranslate() {
+                this@ReaderViewModel.onTranslateSelection()
+            }
+
+            override fun onAskAi() {
+                this@ReaderViewModel.openAiAssistant(selection = viewState.selectedText)
             }
 
             override fun onCopy(): Boolean = copySelectedTextToClipboard()
@@ -2893,6 +2920,461 @@ class ReaderViewModel @Inject constructor(
         triggerEffect(ReaderViewEffect.OpenWebpage(url))
     }
 
+    // region Selection translation
+
+    private var translationJob: Job? = null
+
+    private fun onTranslateSelection() {
+        val text = viewState.selectedText?.takeIf { it.isNotBlank() } ?: return
+        val settings = translateSettingsStore.get()
+        val llm = aiSettingsStore.getLlm()
+        updateState {
+            copy(
+                translation = ReaderTranslationState(
+                    sourceText = text,
+                    settings = settings,
+                    llm = llm,
+                    isEditingSettings = settings.missingConfiguration(llm) != null,
+                )
+            )
+        }
+        if (settings.missingConfiguration(llm) == null) {
+            runTranslation()
+        }
+    }
+
+    fun retryTranslation() {
+        runTranslation()
+    }
+
+    fun toggleTranslationSettings() {
+        val state = viewState.translation ?: return
+        updateState { copy(translation = state.copy(isEditingSettings = !state.isEditingSettings)) }
+    }
+
+    fun saveTranslationSettings(settings: TranslateSettings, llm: LlmConfig) {
+        translateSettingsStore.set(settings)
+        aiSettingsStore.setLlm(llm)
+        val state = viewState.translation ?: return
+        val saved = translateSettingsStore.get()
+        val savedLlm = aiSettingsStore.getLlm()
+        updateState {
+            copy(translation = state.copy(settings = saved, llm = savedLlm, isEditingSettings = false))
+        }
+        if (saved.missingConfiguration(savedLlm) == null) {
+            runTranslation()
+        }
+    }
+
+    fun dismissTranslation() {
+        translationJob?.cancel()
+        translationJob = null
+        updateState { copy(translation = null) }
+    }
+
+    fun copyTranslation() {
+        val result = viewState.translation?.result ?: return
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Translation", result))
+    }
+
+    private fun runTranslation() {
+        val state = viewState.translation ?: return
+        translationJob?.cancel()
+        updateState {
+            copy(translation = state.copy(isLoading = true, error = null, result = null))
+        }
+        translationJob = viewModelScope.launch {
+            var translated: String? = null
+            var errorMessage: String? = null
+            try {
+                translated = translateService.translate(state.sourceText, state.settings)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "ReaderViewModel: selection translation failed")
+                errorMessage = e.message ?: e::class.java.simpleName
+            }
+            val current = viewState.translation ?: return@launch
+            updateState {
+                copy(
+                    translation = current.copy(
+                        isLoading = false,
+                        result = translated,
+                        error = errorMessage,
+                    )
+                )
+            }
+        }
+    }
+
+    // endregion
+
+    // region AI assistant (port of MuiseDestiny/zotero-gpt)
+
+    private var aiJob: Job? = null
+    private var aiMessageIdCounter = 0L
+    private var aiFulltextCache: String? = null
+
+    /** Keeps the conversation of this reader session when the sheet is closed and reopened. */
+    private var lastClosedAiState: ReaderAiState? = null
+
+    fun openAiAssistant(selection: String? = null) {
+        val current = viewState.ai ?: lastClosedAiState
+        val settings = aiSettingsStore.get()
+        val newSelection = selection?.takeIf { it.isNotBlank() } ?: current?.selection
+        updateState {
+            copy(
+                ai = (current ?: ReaderAiState(settings = settings)).copy(
+                    selection = newSelection,
+                    settings = settings,
+                    isEditingSettings = !settings.llm.isConfigured,
+                    notice = null,
+                )
+            )
+        }
+    }
+
+    fun dismissAiAssistant() {
+        aiJob?.cancel()
+        aiJob = null
+        val state = viewState.ai ?: return
+        lastClosedAiState = state.copy(
+            isStreaming = false,
+            isEditingSettings = false,
+            messages = state.messages.map { it.copy(isStreaming = false) },
+        )
+        updateState { copy(ai = null) }
+    }
+
+    fun clearAiSelection() {
+        val state = viewState.ai ?: return
+        updateState { copy(ai = state.copy(selection = null)) }
+    }
+
+    fun clearAiConversation() {
+        aiJob?.cancel()
+        val state = viewState.ai ?: return
+        lastClosedAiState = null
+        updateState {
+            copy(
+                ai = state.copy(
+                    messages = emptyList(),
+                    isStreaming = false,
+                    includeFulltext = false,
+                    notice = null,
+                )
+            )
+        }
+    }
+
+    fun toggleAiSettings() {
+        val state = viewState.ai ?: return
+        updateState { copy(ai = state.copy(isEditingSettings = !state.isEditingSettings)) }
+    }
+
+    fun saveAiSettings(settings: AiSettings) {
+        aiSettingsStore.set(settings)
+        if (aiFulltextCache != null && settings.maxFulltextChars != viewState.ai?.settings?.maxFulltextChars) {
+            aiFulltextCache = null
+        }
+        val state = viewState.ai ?: return
+        val saved = aiSettingsStore.get()
+        updateState {
+            copy(
+                ai = state.copy(
+                    settings = saved,
+                    isEditingSettings = false,
+                    fulltext = if (aiFulltextCache == null && state.fulltext is FulltextStatus.Loaded) {
+                        FulltextStatus.NotLoaded
+                    } else {
+                        state.fulltext
+                    },
+                )
+            )
+        }
+    }
+
+    fun stopAiResponse() {
+        aiJob?.cancel()
+        aiJob = null
+        val state = viewState.ai ?: return
+        updateState {
+            copy(
+                ai = state.copy(
+                    isStreaming = false,
+                    messages = state.messages.map { it.copy(isStreaming = false) },
+                )
+            )
+        }
+    }
+
+    fun copyAiMessage(id: Long) {
+        val message = viewState.ai?.messages?.firstOrNull { it.id == id } ?: return
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("AI answer", message.display))
+    }
+
+    /**
+     * Sends [input] to the model. [tag] comes from a tapped chip; otherwise the plugin's trigger
+     * expressions are matched against the input (e.g. "翻译 ...", "润色 ...", "本文 ...").
+     */
+    fun sendAiMessage(input: String, tag: AiPromptTag? = null) {
+        val state = viewState.ai ?: return
+        if (state.isStreaming) return
+        if (!state.settings.llm.isConfigured) {
+            updateState { copy(ai = state.copy(isEditingSettings = true)) }
+            return
+        }
+        val resolvedTag = tag ?: AiPromptTag.matchTrigger(input)
+        val trimmedInput = input.trim()
+        if (resolvedTag == null && trimmedInput.isEmpty()) return
+
+        aiJob?.cancel()
+        aiJob = viewModelScope.launch {
+            var includeFulltext = state.includeFulltext
+            if (resolvedTag?.needsFulltext == true) {
+                if (!ensureAiFulltext()) return@launch
+                includeFulltext = true
+            }
+            val current = viewState.ai ?: return@launch
+            val promptContext = buildAiPromptContext(current, trimmedInput)
+            val content = if (resolvedTag != null) {
+                AiPrompts.build(resolvedTag, trimmedInput, promptContext)
+            } else {
+                trimmedInput
+            }
+            if (content == null) {
+                updateState {
+                    copy(ai = current.copy(notice = context.getString(Strings.reader_ai_tag_no_content)))
+                }
+                return@launch
+            }
+            val display = when {
+                trimmedInput.isNotEmpty() -> trimmedInput
+                resolvedTag != null -> AiPrompts.defaultQuestion(resolvedTag)
+                    .ifEmpty { current.selection?.take(200).orEmpty() }
+                else -> trimmedInput
+            }
+            val userMessage = ReaderAiMessage(
+                id = ++aiMessageIdCounter,
+                isUser = true,
+                display = display,
+                content = content,
+                tagLabel = resolvedTag?.label,
+            )
+            val assistantMessage = ReaderAiMessage(
+                id = ++aiMessageIdCounter,
+                isUser = false,
+                display = "",
+                content = "",
+                isStreaming = true,
+            )
+            val history = current.messages.filter { !it.isError && it.content.isNotBlank() }
+                .takeLast(current.settings.historyMessages)
+                .map {
+                    ChatMessage(
+                        if (it.isUser) ChatMessage.Role.USER else ChatMessage.Role.ASSISTANT,
+                        it.content
+                    )
+                }
+            val requestMessages = listOf(
+                ChatMessage(
+                    ChatMessage.Role.SYSTEM,
+                    AiPrompts.systemPrompt(
+                        paperSummary = aiPaperSummary(),
+                        fulltext = if (includeFulltext) aiFulltextCache else null,
+                    )
+                )
+            ) + history + ChatMessage(ChatMessage.Role.USER, content)
+
+            updateState {
+                copy(
+                    ai = current.copy(
+                        messages = current.messages + userMessage + assistantMessage,
+                        isStreaming = true,
+                        includeFulltext = includeFulltext,
+                        notice = null,
+                    )
+                )
+            }
+
+            val answer = StringBuilder()
+            var lastUiUpdate = 0L
+            var errorText: String? = null
+            try {
+                llmClient.stream(current.settings.llm, requestMessages).collect { delta ->
+                    answer.append(delta)
+                    val now = System.currentTimeMillis()
+                    if (now - lastUiUpdate > 60) {
+                        lastUiUpdate = now
+                        updateAiMessage(assistantMessage.id) {
+                            it.copy(display = answer.toString(), content = answer.toString())
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "ReaderViewModel: AI request failed")
+                errorText = e.message ?: e::class.java.simpleName
+            } finally {
+                val finalText = LlmClient.stripThinkingTags(answer.toString()).trim()
+                val failed = errorText != null && finalText.isEmpty()
+                updateAiMessage(assistantMessage.id) {
+                    it.copy(
+                        display = if (failed) {
+                            context.getString(Strings.reader_ai_request_failed, errorText)
+                        } else {
+                            finalText
+                        },
+                        content = if (failed) "" else finalText,
+                        isError = failed,
+                        isStreaming = false,
+                    )
+                }
+                viewState.ai?.let { latest ->
+                    updateState { copy(ai = latest.copy(isStreaming = false)) }
+                }
+            }
+        }
+    }
+
+    private fun updateAiMessage(id: Long, transform: (ReaderAiMessage) -> ReaderAiMessage) {
+        val state = viewState.ai ?: return
+        updateState {
+            copy(ai = state.copy(messages = state.messages.map { if (it.id == id) transform(it) else it }))
+        }
+    }
+
+    /** Extracts (once per reader session) the PDF full text with Zotero's document worker. */
+    private suspend fun ensureAiFulltext(): Boolean {
+        if (aiFulltextCache != null) return true
+        val state = viewState.ai ?: return false
+        if (viewState.fileType != ReaderFileType.PDF) {
+            updateState { copy(ai = state.copy(fulltext = FulltextStatus.Unsupported)) }
+            return false
+        }
+        updateState { copy(ai = state.copy(fulltext = FulltextStatus.Loading)) }
+        return try {
+            val result = documentWorkerController.getFulltext(file = this.originalFile)
+            val (text, truncated) = AiPrompts.formatFulltext(
+                rawText = result.text,
+                maxChars = state.settings.maxFulltextChars,
+            )
+            if (text.isBlank()) {
+                throw IllegalStateException(context.getString(Strings.reader_ai_fulltext_empty))
+            }
+            aiFulltextCache = text
+            viewState.ai?.let { latest ->
+                updateState {
+                    copy(
+                        ai = latest.copy(
+                            fulltext = FulltextStatus.Loaded(
+                                pages = result.totalPages,
+                                chars = text.length,
+                                truncated = truncated,
+                            )
+                        )
+                    )
+                }
+            }
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.w(e, "ReaderViewModel: full text extraction failed")
+            viewState.ai?.let { latest ->
+                updateState {
+                    copy(ai = latest.copy(fulltext = FulltextStatus.Failed(e.message ?: e::class.java.simpleName)))
+                }
+            }
+            false
+        }
+    }
+
+    private fun buildAiPromptContext(state: ReaderAiState, input: String): AiPromptContext {
+        val clipboard = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+            .primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+        val onlySelected = Regex("(选中|选择的|选择|所选)").containsMatchIn(input)
+        val annotationKeys = if (onlySelected && viewState.selectedAnnotationKey != null) {
+            listOf(viewState.selectedAnnotationKey!!)
+        } else {
+            viewState.sortedKeys
+        }
+        val annotationTexts = annotationKeys.mapNotNull { key ->
+            val annotation = annotation(key) ?: return@mapNotNull null
+            val parts = listOfNotNull(
+                annotation.text?.trim()?.takeIf { it.isNotEmpty() }?.let { "\"$it\"" },
+                annotation.comment.trim().takeIf { it.isNotEmpty() }?.let { "Comment: $it" },
+            )
+            if (parts.isEmpty()) null else "(p.${annotation.pageLabel}) " + parts.joinToString(" ")
+        }
+        val target = translateSettingsStore.get().targetLanguage
+        return AiPromptContext(
+            selection = state.selection,
+            clipboard = clipboard,
+            annotations = annotationTexts,
+            itemJson = aiItemJson(),
+            firstMessage = state.messages.firstOrNull { it.isUser }?.display,
+            translateTarget = target.nativeName,
+            replyLocale = java.util.Locale.getDefault().toLanguageTag(),
+        )
+    }
+
+    private fun aiParentItem(): org.zotero.android.database.objects.RItem? {
+        val key = this.parentKey ?: return null
+        return try {
+            dbWrapperMain.realmDbStorage.perform(
+                request = ReadItemDbRequest(libraryId = this.library.identifier, key = key)
+            )
+        } catch (e: Exception) {
+            Timber.w(e, "ReaderViewModel: can't read parent item for AI context")
+            null
+        }
+    }
+
+    private fun aiItemJson(): String? {
+        val item = aiParentItem() ?: return null
+        val json = JsonObject()
+        json.addProperty("key", item.key)
+        json.addProperty("itemType", item.rawType)
+        item.fields.forEach { field ->
+            if (field.value.isNotBlank()) json.addProperty(field.key, field.value)
+        }
+        val creators = JsonArray()
+        item.creators.sortedBy { it.orderId }.forEach { creator ->
+            creators.add(JsonObject().apply {
+                addProperty("creatorType", creator.rawType)
+                if (creator.name.isNotBlank()) {
+                    addProperty("name", creator.name)
+                } else {
+                    addProperty("firstName", creator.firstName)
+                    addProperty("lastName", creator.lastName)
+                }
+            })
+        }
+        json.add("creators", creators)
+        return json.toString()
+    }
+
+    private fun aiPaperSummary(): String? {
+        val item = aiParentItem() ?: return null
+        fun field(key: String) = item.fields.firstOrNull { it.key == key }?.value?.takeIf { it.isNotBlank() }
+        val authors = item.creators.sortedBy { it.orderId }.take(8).joinToString(", ") { creator ->
+            creator.name.ifBlank { "${creator.firstName} ${creator.lastName}".trim() }
+        }
+        return listOfNotNull(
+            item.displayTitle.takeIf { it.isNotBlank() }?.let { "Title: $it" },
+            authors.takeIf { it.isNotBlank() }?.let { "Authors: $it" },
+            field(FieldKeys.Item.date)?.let { "Date: $it" },
+            field(FieldKeys.Item.publicationTitle)?.let { "Publication: $it" },
+            field(FieldKeys.Item.abstractN)?.let { "Abstract: $it" },
+        ).joinToString("\n").ifBlank { null }
+    }
+
+    // endregion
+
     private fun onHighlight() = viewModelScope.launch {
         saveAnnotationFromSelection(AnnotationType.highlight)
         readerWebCallChainExecutor.deselectText()
@@ -2977,6 +3459,8 @@ class ReaderViewModel @Inject constructor(
 
 data class ReaderViewState(
     val selectedText: String? = null,
+    val translation: ReaderTranslationState? = null,
+    val ai: ReaderAiState? = null,
     val isDark: Boolean = false,
     val error: ReaderViewModel.Error? = null,
     val activeTool: ReaderAnnotationTool? = null,

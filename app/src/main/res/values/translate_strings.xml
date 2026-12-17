@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <!-- Selection translation (ported from windingwind/zotero-pdf-translate) -->
+    <string name="reader_translate_selection">Translate</string>
+    <string name="reader_translate_title">Translation</string>
+    <string name="reader_translate_source">Original</string>
+    <string name="reader_translate_loading">Translating…</string>
+    <string name="reader_translate_failed">Translation failed: %1$s</string>
+    <string name="reader_translate_copy">Copy</string>
+    <string name="reader_translate_copied">Translation copied</string>
+    <string name="reader_translate_retry">Retry</string>
+    <string name="reader_translate_settings">Translation settings</string>
+    <string name="reader_translate_save">Save and translate</string>
+    <string name="reader_translate_cancel">Cancel</string>
+    <string name="reader_translate_service">Service</string>
+    <string name="reader_translate_target_language">Target language</string>
+    <string name="reader_translate_service_google">Google (no key)</string>
+    <string name="reader_translate_service_deepl">DeepL API</string>
+    <string name="reader_translate_service_deeplx">DeepLX (self-hosted)</string>
+    <string name="reader_translate_service_openai">LLM (AI assistant model)</string>
+    <string name="reader_translate_api_key">API key</string>
+    <string name="reader_translate_endpoint">Endpoint URL</string>
+    <string name="reader_translate_model">Model</string>
+    <string name="reader_translate_deepl_hint">Free API keys end with \":fx\".</string>
+    <string name="reader_translate_deeplx_hint">e.g. http://my-pc.local:1188/translate. Plain HTTP is only allowed for .local / home.arpa hostnames; use HTTPS for IP addresses or other hosts.</string>
+    <string name="reader_translate_openai_hint">Works with OpenAI, DeepSeek, Qwen, Ollama and other /chat/completions APIs. A base URL like https://api.deepseek.com/v1 is accepted.</string>
+    <string name="reader_translate_google_hint">Uses the unofficial Google Translate web endpoint. It may be rate limited or unreachable on some networks.</string>
+    <string name="reader_translate_missing_config">Configure the selected service first.</string>
+
+    <!-- AI assistant (ported from MuiseDestiny/zotero-gpt) -->
+    <string name="reader_translate_llm_shared_hint">Uses the same model configuration as the AI assistant.</string>
+    <string name="reader_ai_ask">Ask AI</string>
+    <string name="reader_ai_title">AI assistant</string>
+    <string name="reader_ai_settings">AI settings</string>
+    <string name="reader_ai_clear">Clear</string>
+    <string name="reader_ai_empty_hint">Ask anything about this document. Tap a tag to use a preset prompt: 🪐AskPDF answers from the full text, 🌟Translate / ✨Improve writing work on the selection. Triggers like \"翻译…\", \"润色…\" or \"本文…\" also work.</string>
+    <string name="reader_ai_input_hint">Ask a question…</string>
+    <string name="reader_ai_send">Send</string>
+    <string name="reader_ai_stop">Stop</string>
+    <string name="reader_ai_selection_context">Selection: %1$s</string>
+    <string name="reader_ai_fulltext_loading">Extracting full text…</string>
+    <string name="reader_ai_fulltext_loaded">Full text in context: %1$d pages, %2$d characters</string>
+    <string name="reader_ai_fulltext_loaded_truncated">Full text in context (truncated): %1$d pages, %2$d characters</string>
+    <string name="reader_ai_fulltext_failed">Full text extraction failed: %1$s</string>
+    <string name="reader_ai_fulltext_unsupported">Full text is only available for PDFs.</string>
+    <string name="reader_ai_fulltext_empty">No text found in this PDF (scanned document?)</string>
+    <string name="reader_ai_tag_no_content">Nothing to work on for this tag. Select text, add annotations or copy something first.</string>
+    <string name="reader_ai_request_failed">Request failed: %1$s</string>
+    <string name="reader_ai_history_messages">Previous messages sent with each request</string>
+    <string name="reader_ai_max_fulltext_chars">Max full-text characters for AskPDF</string>
+    <string name="reader_ai_save">Save</string>
+    <string name="reader_ai_import_clipboard">Import from clipboard (URL / MODEL / KEY lines)</string>
+    <string name="reader_ai_import_failed">No URL, model or key found in the clipboard</string>
+    <string name="reader_ai_import_done">Imported from clipboard</string>
+    <string name="reader_ai_resolved_url">Request URL: %1$s</string>
+    <string name="reader_ai_show_key">Show</string>
+    <string name="reader_ai_hide_key">Hide</string>
+    <string name="reader_ai_temperature">Temperature (0–2)</string>
+</resources>

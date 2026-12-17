@@ -268,6 +268,26 @@ internal fun ReaderTopBar(
                 ),
                 tooltip = {
                     PlainTooltip() {
+                        Text(safeStringResource(Strings.reader_ai_title))
+                    }
+                },
+                state = rememberTooltipState()
+            ) {
+                IconWithPaddingM3(
+                    unselectedDrawableRes = Drawables.ai_assistant_24,
+                    selectedDrawableRes = Drawables.ai_assistant_24,
+                    onToggle = { viewModel.openAiAssistant() },
+                    isSelected = viewState.ai != null
+                )
+            }
+
+            TooltipBox(
+                positionProvider = rememberTooltipPositionProvider(
+                    TooltipAnchorPosition.Below,
+                    4.dp
+                ),
+                tooltip = {
+                    PlainTooltip() {
                         Text(
                             safeStringResource(
                                 Strings.settings_title
