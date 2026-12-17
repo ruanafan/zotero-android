@@ -311,8 +311,10 @@ internal fun ReaderScreen(
         ReaderFilterView(viewState = viewState, viewModel = viewModel)
         ReaderTranslateView(viewState = viewState, viewModel = viewModel)
         ReaderAiView(viewState = viewState, viewModel = viewModel)
+        ReaderPasswordDialog(viewState = viewState, viewModel = viewModel)
+        ReaderLoadErrorDialog(viewState = viewState, viewModel = viewModel)
 
-        if (viewState.isReaderLoading) {
+        if (viewState.isReaderLoading && viewState.loadError == null) {
             Box(Modifier.fillMaxSize()) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(48.dp).align(Alignment.Center),

@@ -624,15 +624,24 @@ class FileStore @Inject constructor (
         return folderPath
     }
 
-    fun runningReaderDirectory(): File {
+    /** Parent of the working copies of the reader, one subdirectory per open reader screen. */
+    fun runningReaderRootDirectory(): File {
         val folderPath = File(getRootDirectory(), "runningReader")
         folderPath.mkdirs()
         return folderPath
     }
 
-    fun runningReaderUserFileSubDirectory(ext: String): File {
-        val folderPath = File(runningReaderDirectory(), "userFile.${ext}")
+    /**
+     * Working copy of the reader bundle and of the opened document for one reader screen. Each
+     * screen gets its own directory, so a screen being closed can't delete the files of the next one.
+     */
+    fun runningReaderDirectory(instanceId: String): File {
+        val folderPath = File(runningReaderRootDirectory(), instanceId)
         folderPath.mkdirs()
         return folderPath
+    }
+
+    fun runningReaderUserFile(runningReaderDirectory: File, ext: String): File {
+        return File(runningReaderDirectory, "userFile.${ext}")
     }
 }

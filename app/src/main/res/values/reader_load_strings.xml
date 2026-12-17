@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <!-- Shown when the reader can't open a document, instead of an endless loading indicator -->
+    <string name="reader_load_error_title">Unable to open document</string>
+    <string name="reader_load_error_invalid">The file is damaged, incompletely downloaded or not a valid PDF. Try deleting the local copy of the file and downloading it again.</string>
+    <string name="reader_load_error_missing">The file could not be read. Try deleting the local copy of the file and downloading it again.</string>
+    <string name="reader_load_error_timeout">The document is taking too long to open.</string>
+    <string name="reader_load_error_unknown">An error occurred while opening the document.</string>
+</resources>

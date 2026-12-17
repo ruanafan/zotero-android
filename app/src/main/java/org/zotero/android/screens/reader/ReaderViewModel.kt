@@ -28,6 +28,8 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.zotero.android.architecture.coroutines.Dispatchers
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
@@ -118,6 +120,8 @@ import org.zotero.android.screens.reader.sidebar.data.ReaderWrapperOutline
 import org.zotero.android.screens.reader.web.ReaderCustomWebView
 import org.zotero.android.screens.reader.web.ReaderSelectionActionModeDelegate
 import org.zotero.android.screens.reader.translate.ReaderTranslationState
+import org.zotero.android.screens.reader.data.ReaderLoadError
+import org.zotero.android.screens.reader.data.ReaderPasswordPrompt
 import org.zotero.android.translate.TranslateService
 import org.zotero.android.ai.AiPromptContext
 import org.zotero.android.ai.AiPromptTag
@@ -147,7 +151,9 @@ import org.zotero.android.uicomponents.Strings
 import org.zotero.android.uicomponents.foundation.getSafeString
 import timber.log.Timber
 import java.io.File
+import java.util.Collections
 import java.util.Date
+import java.util.UUID
 import java.util.Timer
 import javax.inject.Inject
 import kotlin.concurrent.timerTask
@@ -156,6 +162,10 @@ import kotlin.math.roundToInt
 private const val TRIM_MEMORY_AFTER_NAVIGATION_DELAY_MS = 1500L
 private const val RENDERER_GONE_WINDOW_MS = 60_000L
 private const val MAX_RENDERER_RECOVERIES_IN_WINDOW = 3
+
+/** Ids of the reader screens whose working directories are in use in this process. */
+private val activeRunningReaderInstanceIds: MutableSet<String> =
+    Collections.synchronizedSet(mutableSetOf())
 
 @HiltViewModel
 class ReaderViewModel @Inject constructor(
@@ -186,11 +196,13 @@ class ReaderViewModel @Inject constructor(
     private val translateSettingsStore: TranslateSettingsStore,
     private val llmClient: LlmClient,
     private val aiSettingsStore: AiSettingsStore,
+    private val dispatchers: Dispatchers,
 
     stateHandle: SavedStateHandle,
 ) : BaseViewModel2<ReaderViewState, ReaderViewEffect>(ReaderViewState())  {
 
     private lateinit var originalFile: File
+    private val runningReaderInstanceId = UUID.randomUUID().toString()
     private lateinit var readerDirectory: File
     private lateinit var documentFile: File
     private lateinit var readerFile: File
@@ -203,6 +215,8 @@ class ReaderViewModel @Inject constructor(
     private var pendingComment: Pair<String, String>? = null
     private var pendingCommentJob: Job? = null
     private var trimMemoryJob: Job? = null
+    private var loadTimeoutJob: Job? = null
+    private var didSubmitPassword = false
     private val commentDispatchMutex = Mutex()
     private var comments = mutableMapOf<String, String>()
     private val onOutlineSearchStateFlow = MutableStateFlow("")
@@ -535,12 +549,91 @@ class ReaderViewModel @Inject constructor(
 
             override fun onCopy(): Boolean = copySelectedTextToClipboard()
         }
+        if (viewState.isReaderLoading && viewState.passwordPrompt == null) {
+            restartLoadTimeout()
+        }
         readerWebCallChainExecutor.start(
             webView = webView,
             file = this.readerFile,
             onRendererGone = ::onReaderRendererGone,
         )
     }
+
+    // region Document loading failures
+
+    /**
+     * The loading indicator is only removed by the reader's onViewContentInitialized event. Every
+     * way loading can fail must end in [showLoadError] or [ReaderPasswordPrompt], never silently.
+     */
+    private fun restartLoadTimeout() {
+        loadTimeoutJob?.cancel()
+        loadTimeoutJob = viewModelScope.launch {
+            delay(ReaderLoadError.TIMEOUT_MS)
+            if (viewState.isReaderLoading && viewState.passwordPrompt == null && viewState.loadError == null) {
+                Timber.e("ReaderViewModel: document didn't open within ${ReaderLoadError.TIMEOUT_MS} ms")
+                showLoadError(ReaderLoadError.Timeout)
+            }
+        }
+    }
+
+    private fun showLoadError(error: ReaderLoadError) {
+        loadTimeoutJob?.cancel()
+        loadTimeoutJob = null
+        updateState { copy(loadError = error, passwordPrompt = null) }
+    }
+
+    private fun onRequestPassword() {
+        loadTimeoutJob?.cancel()
+        loadTimeoutJob = null
+        updateState {
+            copy(passwordPrompt = ReaderPasswordPrompt(isRetry = didSubmitPassword), loadError = null)
+        }
+    }
+
+    fun submitPassword(password: String) {
+        if (viewState.passwordPrompt == null) {
+            return
+        }
+        didSubmitPassword = true
+        updateState { copy(passwordPrompt = null) }
+        restartLoadTimeout()
+        viewModelScope.launch {
+            readerWebCallChainExecutor.enterPassword(password)
+        }
+    }
+
+    fun cancelPassword() {
+        updateState { copy(passwordPrompt = null) }
+        triggerEffect(ReaderViewEffect.NavigateBack)
+    }
+
+    /** Copies the document again and reloads the reader from scratch. */
+    fun retryLoading() {
+        loadTimeoutJob?.cancel()
+        didSubmitPassword = false
+        viewModelScope.launch {
+            val copyError = withContext(dispatchers.io) { tryCopyReaderFiles() }
+            if (copyError != null) {
+                showLoadError(copyError)
+                return@launch
+            }
+            updateState {
+                copy(
+                    isReaderLoading = true,
+                    loadError = null,
+                    passwordPrompt = null,
+                    webViewGeneration = webViewGeneration + 1,
+                )
+            }
+        }
+    }
+
+    fun closeAfterLoadError() {
+        updateState { copy(loadError = null) }
+        triggerEffect(ReaderViewEffect.NavigateBack)
+    }
+
+    // endregion
 
     private val rendererGoneTimestamps = mutableListOf<Long>()
 
@@ -550,6 +643,7 @@ class ReaderViewModel @Inject constructor(
         rendererGoneTimestamps.add(now)
         Timber.e("ReaderViewModel: web content process gone, didCrash=$didCrash, count in window=${rendererGoneTimestamps.size}")
         trimMemoryJob?.cancel()
+        loadTimeoutJob?.cancel()
         if (rendererGoneTimestamps.size > MAX_RENDERER_RECOVERIES_IN_WINDOW) {
             triggerEffect(ReaderViewEffect.NavigateBack)
             return
@@ -560,9 +654,20 @@ class ReaderViewModel @Inject constructor(
     }
 
     private fun copyReaderFiles() {
-        val readerUrl = fileStore.readerDirectory()
-        readerUrl.copyRecursively(target = readerDirectory, overwrite = true)
-        originalFile.copyRecursively(target = documentFile, overwrite = true)
+        tryCopyReaderFiles()?.let { showLoadError(it) }
+    }
+
+    /** Returns the error to show when the reader or the document can't be copied. */
+    private fun tryCopyReaderFiles(): ReaderLoadError? {
+        return try {
+            val readerUrl = fileStore.readerDirectory()
+            readerUrl.copyRecursively(target = readerDirectory, overwrite = true)
+            originalFile.copyRecursively(target = documentFile, overwrite = true)
+            null
+        } catch (e: Exception) {
+            Timber.e(e, "ReaderViewModel: can't copy the reader or the document")
+            ReaderLoadError.MissingDocument(e.message ?: e::class.java.simpleName)
+        }
     }
 
     private fun initState() {
@@ -576,10 +681,28 @@ class ReaderViewModel @Inject constructor(
 
     private fun initFileUris() {
         this.originalFile = screenFileArgs
-        this.readerDirectory = fileStore.runningReaderDirectory()
-        this.documentFile = fileStore.runningReaderUserFileSubDirectory(originalFile.extension)
+        activeRunningReaderInstanceIds.add(runningReaderInstanceId)
+        deleteStaleRunningReaderDirectories()
+        this.readerDirectory = fileStore.runningReaderDirectory(runningReaderInstanceId)
+        this.documentFile = fileStore.runningReaderUserFile(readerDirectory, originalFile.extension)
         this.readerFile = File(readerDirectory, "view.html")
 
+    }
+
+    /**
+     * Removes working copies left by reader screens that are gone, e.g. when the app was killed
+     * before onCleared ran, and the single shared copy used by earlier versions.
+     */
+    private fun deleteStaleRunningReaderDirectories() {
+        try {
+            fileStore.runningReaderRootDirectory().listFiles()?.forEach { child ->
+                if (child.name !in activeRunningReaderInstanceIds) {
+                    child.deleteRecursively()
+                }
+            }
+        } catch (e: Exception) {
+            Timber.w(e, "ReaderViewModel: can't delete stale running reader directories")
+        }
     }
 
     private fun restartDisableForceScreenOnTimer() {
@@ -1360,7 +1483,11 @@ class ReaderViewModel @Inject constructor(
                 return "epub" to ReaderPage.epub(cfi = rawPage)
             }
             "pdf" -> {
-                return "pdf" to ReaderPage.pdf(pageIndex = rawPage.toInt())
+                val pageIndex = rawPage.toIntOrNull()
+                if (pageIndex == null) {
+                    Timber.e("ReaderViewModel: incompatible lastIndexPage stored for ${this.key} - $rawPage")
+                }
+                return "pdf" to pageIndex?.let { ReaderPage.pdf(pageIndex = it) }
             }
             "html", "htm" -> {
                 val scrollYPercent = rawPage.toDoubleOrNull()
@@ -1621,24 +1748,38 @@ class ReaderViewModel @Inject constructor(
         }
         viewModelScope.launch {
             if (isInitial) {
-                val rawPage = loadRawPage()
-                val (type, page) = loadTypeAndPage(rawPage = rawPage)
-                val (sortedKeys, annotations, json) = generateReaderInitJsonFromInitialAnnotations(
-                    items = objects
-                )
-                val documentData = ReaderDocumentData(
-                    type = type,
-                    file = this@ReaderViewModel.documentFile,
-                    annotationsJson = json,
-                    page = page,
-                    selectedAnnotationKey = viewState.selectedAnnotationKey,
-                    initialLocation = pendingInitialLocation,
-                )
-                pendingInitialLocation = null
-                readerWebCallChainExecutor.loadDocument(
-                    data = documentData,
-                    isDark = pdfReaderCurrentThemeEventStream.currentValue()!!.isDark
-                )
+                try {
+                    val rawPage = loadRawPage()
+                    val (type, page) = loadTypeAndPage(rawPage = rawPage)
+                    val (sortedKeys, annotations, json) = generateReaderInitJsonFromInitialAnnotations(
+                        items = objects
+                    )
+                    val documentData = ReaderDocumentData(
+                        type = type,
+                        file = this@ReaderViewModel.documentFile,
+                        annotationsJson = json,
+                        page = page,
+                        selectedAnnotationKey = viewState.selectedAnnotationKey,
+                        initialLocation = pendingInitialLocation,
+                    )
+                    pendingInitialLocation = null
+                    readerWebCallChainExecutor.loadDocument(
+                        data = documentData,
+                        isDark = pdfReaderCurrentThemeEventStream.currentValue()!!.isDark
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.e(e, "ReaderViewModel: can't send the document to the reader")
+                    showLoadError(
+                        if (e is Error.incompatibleDocument) {
+                            ReaderLoadError.InvalidDocument(context.getString(Strings.errors_pdf_incompatible_document))
+                        } else {
+                            ReaderLoadError.Unknown(details = e.message)
+                        }
+                    )
+                    return@launch
+                }
             } else {
                 var shouldIgnoreUpdate = false
                 if (insertedPdfAnnotations.size() == 1) {
@@ -1736,7 +1877,11 @@ class ReaderViewModel @Inject constructor(
 
     private fun deinitialiseReader() {
         lastReadWatcher.submit(key = this.key, libraryId = this.library.identifier, date = Date())
-        this.readerDirectory.deleteRecursively()
+        loadTimeoutJob?.cancel()
+        activeRunningReaderInstanceIds.remove(runningReaderInstanceId)
+        if (this::readerDirectory.isInitialized) {
+            this.readerDirectory.deleteRecursively()
+        }
     }
 
     fun setupWebCallChainEventStream() {
@@ -1832,10 +1977,28 @@ class ReaderViewModel @Inject constructor(
                     readerWebCallChainExecutor.search(savedSearchTerm)
                 }
 
+                loadTimeoutJob?.cancel()
+                loadTimeoutJob = null
                 updateState {
-                    copy(isReaderLoading = false)
+                    // A document that opened after all, e.g. after the timeout, replaces its error.
+                    copy(isReaderLoading = false, loadError = null, passwordPrompt = null)
                 }
                 readerWebCallChainExecutor.updateInterface(pdfReaderCurrentThemeEventStream.currentValue()!!.isDark)
+            }
+
+            ReaderWebData.requestPassword -> {
+                onRequestPassword()
+            }
+
+            is ReaderWebData.documentLoadFailed -> {
+                if (viewState.isReaderLoading) {
+                    showLoadError(
+                        ReaderLoadError.fromPdfJs(
+                            name = successValue.name,
+                            message = successValue.message
+                        )
+                    )
+                }
             }
 
             is ReaderWebData.setReadingModeEnabled -> {
@@ -1985,10 +2148,17 @@ class ReaderViewModel @Inject constructor(
                 )
             }
 
-            val (item, annotationItems) = loadItemAnnotations() ?: return
+            val loaded = loadItemAnnotations()
+            if (loaded == null) {
+                showLoadError(ReaderLoadError.Unknown(details = null))
+                return
+            }
+            val (item, annotationItems) = loaded
 
             if (checkWhetherMd5Changed(item)) {
-                return
+                // The file differs from the one on the server (e.g. changed locally or not
+                // re-downloaded yet). Showing the local file beats an endless loading indicator.
+                Timber.w("ReaderViewModel: file md5 differs from the server md5, opening the local file")
             }
 
             this.item?.removeAllChangeListeners()
@@ -2002,6 +2172,7 @@ class ReaderViewModel @Inject constructor(
             lastReadWatcher.submit(key = this.key, libraryId = this.library.identifier, date = Date())
         } catch (e: Exception) {
             Timber.e(e, "ReaderViewModel: could not load document")
+            showLoadError(ReaderLoadError.Unknown(details = e.message))
         }
     }
 
@@ -3461,6 +3632,8 @@ data class ReaderViewState(
     val selectedText: String? = null,
     val translation: ReaderTranslationState? = null,
     val ai: ReaderAiState? = null,
+    val loadError: ReaderLoadError? = null,
+    val passwordPrompt: ReaderPasswordPrompt? = null,
     val isDark: Boolean = false,
     val error: ReaderViewModel.Error? = null,
     val activeTool: ReaderAnnotationTool? = null,

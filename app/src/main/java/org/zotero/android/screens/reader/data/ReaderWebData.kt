@@ -27,6 +27,8 @@ sealed interface ReaderWebData {
     data class onSetPageLabels(val pageLabelsJsonArray: JsonArray) : ReaderWebData
 
     object onViewContentInitialized: ReaderWebData
+    object requestPassword : ReaderWebData
+    data class documentLoadFailed(val name: String, val message: String) : ReaderWebData
 
     data class setReadingModeEnabled(val enabled: Boolean) : ReaderWebData
 }

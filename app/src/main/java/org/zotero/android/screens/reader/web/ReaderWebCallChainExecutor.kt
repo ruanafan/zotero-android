@@ -50,9 +50,16 @@ class ReaderWebCallChainExecutor @Inject constructor(
             readerWebViewHandler.load(
                 webView = webView,
                 url = filePath,
+                contentDirectory = file.parentFile!!,
                 onWebViewLoadPage = ::onIndexHtmlLoaded,
                 processWebViewResponses = ::receiveMessage,
                 onRendererGone = onRendererGone,
+                onDocumentLoadFailed = { name, message ->
+                    Timber.e("ReaderWebCallChainExecutor: document failed to load: $name - $message")
+                    observable.emitAsync(
+                        Result.Success(ReaderWebData.documentLoadFailed(name = name, message = message))
+                    )
+                },
             )
 
             Timber.i("ReaderWebCallChainExecutor: initialization succeeded")
@@ -84,6 +91,10 @@ class ReaderWebCallChainExecutor @Inject constructor(
                                     ReaderWebData.loadDocument
                                 )
                             )
+                        }
+
+                        "onRequestPassword" -> {
+                            observable.emitAsync(Result.Success(ReaderWebData.requestPassword))
                         }
 
                         "onInitThumbnails" -> {
@@ -638,13 +649,25 @@ class ReaderWebCallChainExecutor @Inject constructor(
         createReaderViewOptions.colorScheme = appearanceString
 
         val toJson = encodeAsJSONForJavascript(this.gson, createReaderViewOptions)
-        val javascript = "javascript:createView('${toJson}');"
+        var javascript = "javascript:createView('${toJson}');"
+        if (data.type == "pdf") {
+            javascript += PDF_LOAD_FAILURE_HOOK
+        }
         return suspendCancellableCoroutine { cont ->
             readerWebViewHandler.evaluateJavascript(javascript) {
                 cont.resume(Unit)
             }
         }
 
+    }
+
+    suspend fun enterPassword(password: String) {
+        val encodedPassword = encodeStringToBase64Binary(password)
+        return suspendCancellableCoroutine { cont ->
+            readerWebViewHandler.evaluateJavascript("enterPassword({ password: '$encodedPassword' });") {
+                cont.resume(Unit)
+            }
+        }
     }
 
     suspend fun updateInterface(isDark: Boolean) {
@@ -745,4 +768,36 @@ class ReaderWebCallChainExecutor @Inject constructor(
         }
     }
 
+    private companion object {
+        /**
+         * The reader only reports a PDF that opened (onViewContentInitialized) or that needs a
+         * password (onRequestPassword). When pdf.js can't open the file at all (missing, damaged,
+         * not a PDF) its loading task is rejected and nothing reaches the app, so the loading
+         * indicator would never go away. This waits for the loading task the reader starts and
+         * reports a rejection through [ReaderWebViewHandler.READER_HOST_JS_INTERFACE].
+         */
+        val PDF_LOAD_FAILURE_HOOK = """
+            (function () {
+                var report = function (e) {
+                    try {
+                        ${ReaderWebViewHandler.READER_HOST_JS_INTERFACE}.onDocumentLoadFailed(
+                            String((e && e.name) || 'Error'),
+                            String((e && e.message) || e)
+                        );
+                    } catch (ignored) {}
+                };
+                var attempts = 0;
+                var timer = setInterval(function () {
+                    var app = window.PDFViewerApplication;
+                    var task = app && app.pdfLoadingTask;
+                    if (task && task.promise) {
+                        clearInterval(timer);
+                        task.promise.then(null, report);
+                    } else if (++attempts > 1200) {
+                        clearInterval(timer);
+                    }
+                }, 50);
+            })();
+        """.trimIndent()
+    }
 }

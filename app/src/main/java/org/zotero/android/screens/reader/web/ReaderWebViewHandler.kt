@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.webkit.ConsoleMessage
+import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebMessage
@@ -17,15 +18,14 @@ import dagger.hilt.android.scopes.ViewModelScoped
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.zotero.android.architecture.coroutines.Dispatchers
-import org.zotero.android.files.FileStore
 import timber.log.Timber
+import java.io.File
 import javax.inject.Inject
 
 @ViewModelScoped
 class ReaderWebViewHandler @Inject constructor(
     dispatchers: Dispatchers,
     private val context: Context,
-    private val fileStore: FileStore,
 ) {
     private val uiMainCoroutineScope = CoroutineScope(dispatchers.main)
 
@@ -41,9 +41,11 @@ class ReaderWebViewHandler @Inject constructor(
     fun load(
         webView: WebView,
         url: String,
+        contentDirectory: File,
         onWebViewLoadPage: () -> Unit,
         processWebViewResponses: ((message: WebMessage) -> Unit)? = null,
         onRendererGone: ((didCrash: Boolean) -> Unit)? = null,
+        onDocumentLoadFailed: ((name: String, message: String) -> Unit)? = null,
     ) {
         this.webView = webView
         uiMainCoroutineScope.launch {
@@ -69,8 +71,15 @@ class ReaderWebViewHandler @Inject constructor(
                     return super.onConsoleMessage(consoleMessage)
                 }
             }
+            // pdf.js doesn't report a document it can't open (missing, damaged, not a PDF) through
+            // the reader's message port, so ReaderWebCallChainExecutor hooks its loading task and
+            // reports failures here. It only ever ends the loading state of this screen.
+            webView.addJavascriptInterface(
+                ReaderHostJavascriptInterface(onDocumentLoadFailed),
+                READER_HOST_JS_INTERFACE
+            )
             val assetLoader = WebViewAssetLoader.Builder()
-                .addPathHandler("/local/", WebViewAssetLoader.InternalStoragePathHandler(context, fileStore.runningReaderDirectory()))
+                .addPathHandler("/local/", WebViewAssetLoader.InternalStoragePathHandler(context, contentDirectory))
                 .build()
             webView.webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(
@@ -141,6 +150,19 @@ class ReaderWebViewHandler @Inject constructor(
                 }
             }
         }
+    }
+
+    private class ReaderHostJavascriptInterface(
+        private val onDocumentLoadFailed: ((name: String, message: String) -> Unit)?,
+    ) {
+        @JavascriptInterface
+        fun onDocumentLoadFailed(name: String?, message: String?) {
+            onDocumentLoadFailed?.invoke(name.orEmpty(), message.orEmpty())
+        }
+    }
+
+    companion object {
+        const val READER_HOST_JS_INTERFACE = "ZoteroReaderHost"
     }
 
     private fun failPendingJavascriptResults() {
