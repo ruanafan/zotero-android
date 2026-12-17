@@ -10,8 +10,11 @@ sealed class ReaderLoadError {
     /** The reader couldn't read the file. */
     data class MissingDocument(val details: String) : ReaderLoadError()
 
-    /** The document didn't finish opening within [ReaderLoadError.TIMEOUT_MS]. */
-    object Timeout : ReaderLoadError()
+    /**
+     * The document didn't finish opening within [ReaderLoadError.TIMEOUT_MS]. Usually the reader's
+     * scripts failed in the WebView, so its package and version are shown.
+     */
+    data class Timeout(val webViewVersion: String?) : ReaderLoadError()
 
     /** The app couldn't prepare the document, e.g. its item or annotations couldn't be read. */
     data class Unknown(val details: String?) : ReaderLoadError()
@@ -20,7 +23,7 @@ sealed class ReaderLoadError {
         get() = when (this) {
             is InvalidDocument -> Strings.reader_load_error_invalid
             is MissingDocument -> Strings.reader_load_error_missing
-            Timeout -> Strings.reader_load_error_timeout
+            is Timeout -> Strings.reader_load_error_timeout
             is Unknown -> Strings.reader_load_error_unknown
         }
 
@@ -28,7 +31,7 @@ sealed class ReaderLoadError {
         get() = when (this) {
             is InvalidDocument -> details
             is MissingDocument -> details
-            Timeout -> null
+            is Timeout -> webViewVersion?.let { "WebView: $it" }
             is Unknown -> details
         }?.takeIf { it.isNotBlank() }
 

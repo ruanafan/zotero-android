@@ -31,7 +31,11 @@ class ReaderLoadErrorTest {
     fun hidesBlankDetails() {
         assertNull(ReaderLoadError.Unknown(details = null).detailsText)
         assertNull(ReaderLoadError.InvalidDocument(" ").detailsText)
-        assertNull(ReaderLoadError.Timeout.detailsText)
+        assertNull(ReaderLoadError.Timeout(webViewVersion = null).detailsText)
+        assertEquals(
+            "WebView: com.android.webview 114.0.5735.196",
+            ReaderLoadError.Timeout("com.android.webview 114.0.5735.196").detailsText
+        )
         assertEquals("x", ReaderLoadError.MissingDocument("x").detailsText)
     }
 }

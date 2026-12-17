@@ -151,6 +151,7 @@ import org.zotero.android.uicomponents.Strings
 import org.zotero.android.uicomponents.foundation.getSafeString
 import timber.log.Timber
 import java.io.File
+import androidx.webkit.WebViewCompat
 import java.util.Collections
 import java.util.Date
 import java.util.UUID
@@ -162,6 +163,13 @@ import kotlin.math.roundToInt
 private const val TRIM_MEMORY_AFTER_NAVIGATION_DELAY_MS = 1500L
 private const val RENDERER_GONE_WINDOW_MS = 60_000L
 private const val MAX_RENDERER_RECOVERIES_IN_WINDOW = 3
+
+private const val READER_POLYFILLS_ASSET = "reader-compat/polyfills.js"
+private val READER_SCRIPTS_NEEDING_POLYFILLS = listOf(
+    "view.js",
+    "pdf/build/pdf.mjs",
+    "pdf/build/pdf.worker.mjs",
+)
 
 /** Ids of the reader screens whose working directories are in use in this process. */
 private val activeRunningReaderInstanceIds: MutableSet<String> =
@@ -571,8 +579,16 @@ class ReaderViewModel @Inject constructor(
             delay(ReaderLoadError.TIMEOUT_MS)
             if (viewState.isReaderLoading && viewState.passwordPrompt == null && viewState.loadError == null) {
                 Timber.e("ReaderViewModel: document didn't open within ${ReaderLoadError.TIMEOUT_MS} ms")
-                showLoadError(ReaderLoadError.Timeout)
+                showLoadError(ReaderLoadError.Timeout(webViewVersion = webViewVersion()))
             }
+        }
+    }
+
+    private fun webViewVersion(): String? {
+        return try {
+            WebViewCompat.getCurrentWebViewPackage(context)?.let { "${it.packageName} ${it.versionName}" }
+        } catch (e: Exception) {
+            null
         }
     }
 
@@ -662,11 +678,44 @@ class ReaderViewModel @Inject constructor(
         return try {
             val readerUrl = fileStore.readerDirectory()
             readerUrl.copyRecursively(target = readerDirectory, overwrite = true)
+            addPolyfillsToReaderCopy()
             originalFile.copyRecursively(target = documentFile, overwrite = true)
             null
         } catch (e: Exception) {
             Timber.e(e, "ReaderViewModel: can't copy the reader or the document")
             ReaderLoadError.MissingDocument(e.message ?: e::class.java.simpleName)
+        }
+    }
+
+    /**
+     * The reader's pdf.js and view code use JavaScript built-ins that older Android System WebView
+     * versions lack (e.g. Promise.withResolvers before Chromium 119), and then the PDF view never
+     * initializes. Prepends `assets/reader-compat/polyfills.js` to the scripts of the main page,
+     * the PDF viewer frame and the pdf.js worker of this screen's copy of the reader.
+     */
+    private fun addPolyfillsToReaderCopy() {
+        val polyfills = try {
+            context.assets.open(READER_POLYFILLS_ASSET).use { it.readBytes() }
+        } catch (e: Exception) {
+            Timber.e(e, "ReaderViewModel: can't read reader polyfills")
+            return
+        }
+        for (path in READER_SCRIPTS_NEEDING_POLYFILLS) {
+            val script = File(readerDirectory, path)
+            if (!script.exists()) {
+                Timber.w("ReaderViewModel: reader script $path is missing, not adding polyfills")
+                continue
+            }
+            val patched = File(script.parentFile, script.name + ".polyfilled")
+            patched.outputStream().buffered().use { output ->
+                output.write(polyfills)
+                output.write('\n'.code)
+                script.inputStream().use { it.copyTo(output) }
+            }
+            if (!patched.renameTo(script)) {
+                patched.delete()
+                Timber.w("ReaderViewModel: can't add polyfills to $path")
+            }
         }
     }
 

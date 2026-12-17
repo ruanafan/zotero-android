@@ -4,6 +4,6 @@
     <string name="reader_load_error_title">Unable to open document</string>
     <string name="reader_load_error_invalid">The file is damaged, incompletely downloaded or not a valid PDF. Try deleting the local copy of the file and downloading it again.</string>
     <string name="reader_load_error_missing">The file could not be read. Try deleting the local copy of the file and downloading it again.</string>
-    <string name="reader_load_error_timeout">The document is taking too long to open.</string>
+    <string name="reader_load_error_timeout">The document is taking too long to open. If this keeps happening, update Android System WebView (or the system browser engine) on this device.</string>
     <string name="reader_load_error_unknown">An error occurred while opening the document.</string>
 </resources>

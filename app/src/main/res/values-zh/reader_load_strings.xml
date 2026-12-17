@@ -3,6 +3,6 @@
     <string name="reader_load_error_title">无法打开文档</string>
     <string name="reader_load_error_invalid">文件已损坏、未下载完整，或不是有效的 PDF。请尝试删除本地文件后重新下载。</string>
     <string name="reader_load_error_missing">无法读取文件。请尝试删除本地文件后重新下载。</string>
-    <string name="reader_load_error_timeout">文档打开时间过长。</string>
+    <string name="reader_load_error_timeout">文档打开时间过长。如果一直出现，请更新本机的 Android System WebView（系统浏览器内核）。</string>
     <string name="reader_load_error_unknown">打开文档时出错。</string>
 </resources>
