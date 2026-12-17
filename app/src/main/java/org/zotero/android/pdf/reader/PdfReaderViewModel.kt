@@ -189,6 +189,11 @@ import java.util.Date
 import java.util.EnumSet
 import java.util.Timer
 import javax.inject.Inject
+import org.zotero.android.database.requests.ReadItemDbRequest
+import org.zotero.android.screens.reader.assistant.assistantText
+import org.zotero.android.screens.reader.assistant.ReaderAssistantHost
+import org.zotero.android.screens.reader.assistant.ReaderAssistantFulltext
+import org.zotero.android.screens.reader.assistant.ReaderAssistant
 import javax.inject.Provider
 import kotlin.concurrent.timerTask
 import kotlin.random.Random
@@ -217,6 +222,7 @@ class PdfReaderViewModel @Inject constructor(
     private val editItemFieldsDbRequestFactory: EditItemFieldsDbRequest.Factory,
     private val createPDFAnnotationsDbRequestFactory: CreatePDFAnnotationsDbRequest.Factory,
     private val lastReadWatcher: LastReadWatcher,
+    val readerAssistant: ReaderAssistant,
 ) : BaseViewModel2<PdfReaderViewState, PdfReaderViewEffect>(PdfReaderViewState()),
     PdfReaderVMInterface {
 
@@ -447,6 +453,7 @@ class PdfReaderViewModel @Inject constructor(
             }
 
             EventBus.getDefault().register(this@PdfReaderViewModel)
+            readerAssistant.attach(scope = viewModelScope, host = assistantHost)
 
             initState()
             startObservingTheme()
@@ -607,9 +614,86 @@ class PdfReaderViewModel @Inject constructor(
                 R.id.pspdf__text_selection_toolbar_item_highlight,
                 Strings.pdf_highlight
             )
+            sourceItems.add(
+                PopupToolbarMenuItem(
+                    org.zotero.android.R.id.pdf_reader_text_selection_translate,
+                    Strings.reader_translate_selection
+                )
+            )
+            sourceItems.add(
+                PopupToolbarMenuItem(
+                    org.zotero.android.R.id.pdf_reader_text_selection_ask_ai,
+                    Strings.reader_ai_ask
+                )
+            )
             toolbar.menuItems = sourceItems
+            // Returning false lets PSPDFKit handle its own items (highlight, copy, …).
+            toolbar.setOnPopupToolbarItemClickedListener { item ->
+                when (item.id) {
+                    org.zotero.android.R.id.pdf_reader_text_selection_translate -> {
+                        val text = selectedTextAndExitSelection()
+                        readerAssistant.translate(text)
+                        true
+                    }
+
+                    org.zotero.android.R.id.pdf_reader_text_selection_ask_ai -> {
+                        val text = selectedTextAndExitSelection()
+                        readerAssistant.openAiAssistant(selection = text)
+                        true
+                    }
+
+                    else -> false
+                }
+            }
         }
     }
+
+    private fun selectedTextAndExitSelection(): String? {
+        val text = pdfFragment.textSelection?.text?.trim()?.takeIf { it.isNotEmpty() }
+        pdfFragment.exitCurrentlyActiveMode()
+        return text
+    }
+
+    // region Translation and AI assistant
+
+    private val assistantHost = object : ReaderAssistantHost {
+        override suspend fun assistantFulltext(): ReaderAssistantFulltext? {
+            if (!this@PdfReaderViewModel::document.isInitialized) {
+                throw IllegalStateException("The document is still loading")
+            }
+            val document = this@PdfReaderViewModel.document
+            return withContext(dispatcher) {
+                val pageCount = document.pageCount
+                val text = (0 until pageCount).joinToString(separator = "\u000C") { pageIndex ->
+                    document.getPageText(pageIndex)
+                }
+                ReaderAssistantFulltext(text = text, totalPages = pageCount)
+            }
+        }
+
+        override fun assistantAnnotationTexts(onlySelected: Boolean): List<String> {
+            val selectedKey = viewState.selectedAnnotationKey
+            val annotationKeys = if (onlySelected && selectedKey != null) {
+                listOf(selectedKey)
+            } else {
+                viewState.sortedKeys
+            }
+            return annotationKeys.mapNotNull { key -> annotation(key)?.assistantText() }
+        }
+
+        override fun assistantParentItem(): RItem? {
+            val key = viewState.parentKey ?: return null
+            return dbWrapperMain.realmDbStorage.perform(
+                request = ReadItemDbRequest(libraryId = viewState.library.identifier, key = key)
+            )
+        }
+    }
+
+    fun openAiAssistant() {
+        readerAssistant.openAiAssistant()
+    }
+
+    // endregion
 
     private fun setColor(key: String, color: String) {
         setC(key = key, color = color)
@@ -2140,6 +2224,7 @@ class PdfReaderViewModel @Inject constructor(
         }
 
     override fun onCleared() {
+        readerAssistant.clear()
         progressHandler.unMuteProgressToolbarForScreen()
         lastReadWatcher.submit(key = viewState.key, libraryId = viewState.library.identifier, date = Date())
         if (this::pdfFragment.isInitialized) {

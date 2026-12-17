@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,8 +46,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import org.zotero.android.screens.reader.ReaderViewModel
-import org.zotero.android.screens.reader.ReaderViewState
+import org.zotero.android.screens.reader.assistant.ReaderAssistant
 import org.zotero.android.screens.reader.ai.LlmConfigFields
 import org.zotero.android.ai.data.LlmConfig
 import org.zotero.android.translate.data.TranslateLanguage
@@ -57,13 +57,12 @@ import org.zotero.android.uicomponents.Strings
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReaderTranslateView(
-    viewState: ReaderViewState,
-    viewModel: ReaderViewModel,
+    assistant: ReaderAssistant,
 ) {
-    val state = viewState.translation ?: return
+    val state = assistant.translation.collectAsState().value ?: return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
-        onDismissRequest = viewModel::dismissTranslation,
+        onDismissRequest = assistant::dismissTranslation,
         sheetState = sheetState,
     ) {
         Column(
@@ -88,7 +87,7 @@ internal fun ReaderTranslateView(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                IconButton(onClick = viewModel::toggleTranslationSettings) {
+                IconButton(onClick = assistant::toggleTranslationSettings) {
                     Icon(
                         imageVector = Icons.Filled.Settings,
                         contentDescription = stringResource(Strings.reader_translate_settings),
@@ -100,11 +99,11 @@ internal fun ReaderTranslateView(
                 TranslateSettingsForm(
                     initial = state.settings,
                     initialLlm = state.llm,
-                    onSave = viewModel::saveTranslationSettings,
-                    onCancel = viewModel::toggleTranslationSettings,
+                    onSave = assistant::saveTranslationSettings,
+                    onCancel = assistant::toggleTranslationSettings,
                 )
             } else {
-                TranslationResult(state = state, viewModel = viewModel)
+                TranslationResult(state = state, assistant = assistant)
             }
         }
     }
@@ -113,7 +112,7 @@ internal fun ReaderTranslateView(
 @Composable
 private fun TranslationResult(
     state: ReaderTranslationState,
-    viewModel: ReaderViewModel,
+    assistant: ReaderAssistant,
 ) {
     val context = LocalContext.current
     Text(
@@ -151,7 +150,7 @@ private fun TranslationResult(
                 color = MaterialTheme.colorScheme.error,
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = viewModel::retryTranslation) {
+                TextButton(onClick = assistant::retryTranslation) {
                     Text(stringResource(Strings.reader_translate_retry))
                 }
             }
@@ -162,11 +161,11 @@ private fun TranslationResult(
                 Text(text = state.result, style = MaterialTheme.typography.bodyLarge)
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = viewModel::retryTranslation) {
+                TextButton(onClick = assistant::retryTranslation) {
                     Text(stringResource(Strings.reader_translate_retry))
                 }
                 TextButton(onClick = {
-                    viewModel.copyTranslation()
+                    assistant.copyTranslation()
                     Toast.makeText(
                         context,
                         context.getString(Strings.reader_translate_copied),

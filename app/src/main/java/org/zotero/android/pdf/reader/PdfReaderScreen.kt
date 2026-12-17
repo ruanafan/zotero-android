@@ -14,6 +14,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import org.zotero.android.screens.reader.ai.ReaderAiView
+import org.zotero.android.screens.reader.translate.ReaderTranslateView
+import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.Lifecycle
 import org.zotero.android.architecture.ui.CustomLayoutSize
 import org.zotero.android.architecture.ui.ObserveLifecycleEvent
@@ -194,6 +197,8 @@ internal fun PdfReaderScreen(
                                 showPdfSearch = viewState.showPdfSearch,
                                 toggleToolbarButton = viewModel::toggleToolbarButton,
                                 isToolbarButtonSelected = viewState.showCreationToolbar,
+                                onAiAssistantTapped = viewModel::openAiAssistant,
+                                isAiAssistantShown = viewModel.readerAssistant.ai.collectAsState().value != null,
                                 showSideBar = viewState.showSideBar,
                                 onShowHidePdfSearch = viewModel::togglePdfSearch,
                                 viewModel = viewModel,
@@ -231,6 +236,8 @@ internal fun PdfReaderScreen(
         PdfAnnotationMoreNavigationView(viewState = viewState, viewModel = viewModel)
         PdfSettingsView(viewState = viewState, viewModel = viewModel)
         PdfCopyCitationView(viewState = viewState, viewModel = viewModel)
+        ReaderTranslateView(assistant = viewModel.readerAssistant)
+        ReaderAiView(assistant = viewModel.readerAssistant)
     }
 
 }

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <item name="container" type="id"/>
+    <item name="pdf_reader_text_selection_translate" type="id"/>
+    <item name="pdf_reader_text_selection_ask_ai" type="id"/>
 </resources>

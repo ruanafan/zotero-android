@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_pdf_reader_title">PDF reader</string>
+    <string name="settings_pdf_reader_native">Open PDFs in the native reader</string>
+    <string name="settings_pdf_reader_native_description">The native reader (PSPDFKit) scrolls and zooms faster and has Translate and Ask AI in the text selection menu and the ✨ button. Turn it off to open PDFs in the web reader.</string>
+</resources>

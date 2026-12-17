@@ -40,6 +40,7 @@ open class Defaults @Inject constructor(
     private val tagPickerDisplayAllTags = "tagPickerDisplayAllTags"
     private val isDebugLogEnabled = "isDebugLogEnabled"
     private val wasPspdfkitInitialized = "wasPspdfkitInitialized"
+    private val openPdfsInNativeReader = "openPdfsInNativeReader"
     private val pdfSettings = "pdfSettings"
     private val highlightColorHex = "highlightColorHex"
     private val noteColorHex = "noteColorHex"
@@ -316,6 +317,20 @@ open class Defaults @Inject constructor(
 
     fun wasPspdfkitInitialized(): Boolean {
         return sharedPreferences.getBoolean(wasPspdfkitInitialized, false)
+    }
+
+    fun setOpenPdfsInNativeReader(newValue: Boolean) {
+        sharedPreferences.edit { putBoolean(openPdfsInNativeReader, newValue) }
+    }
+
+    /** Whether the user prefers the native (PSPDFKit) PDF reader to the web reader; on by default. */
+    fun isOpenPdfsInNativeReader(): Boolean {
+        return sharedPreferences.getBoolean(openPdfsInNativeReader, true)
+    }
+
+    /** Whether to open a PDF in the native reader now: the user prefers it and PSPDFKit started. */
+    fun shouldOpenPdfsInNativeReader(): Boolean {
+        return isOpenPdfsInNativeReader() && wasPspdfkitInitialized()
     }
 
     fun setLastTimestamp(newValue: Long) {

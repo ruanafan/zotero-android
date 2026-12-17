@@ -1585,7 +1585,11 @@ class ItemDetailsViewModel @Inject constructor(
                 )
                 when (contentType) {
                     "application/pdf" -> {
-                        showReader(file = file, parentKey = parentKey, attachment = attachment)
+                        if (defaults.shouldOpenPdfsInNativeReader()) {
+                            showPdf(file = file, parentKey = parentKey, attachment = attachment)
+                        } else {
+                            showReader(file = file, parentKey = parentKey, attachment = attachment)
+                        }
                     }
                     "text/html", "application/epub+zip" -> {
                         Timber.i("ItemDetailsViewModel: show HTML / EPUB ${attachment.key}")

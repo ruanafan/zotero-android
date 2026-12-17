@@ -40,6 +40,8 @@ internal fun PdfReaderTopBar(
     onShowHidePdfSearch: () -> Unit,
     toggleToolbarButton: () -> Unit,
     isToolbarButtonSelected: Boolean,
+    onAiAssistantTapped: () -> Unit,
+    isAiAssistantShown: Boolean,
     showSideBar: Boolean,
     showPdfSearch: Boolean,
     viewState: PdfReaderViewState,
@@ -235,6 +237,26 @@ internal fun PdfReaderTopBar(
                     )
 
                 }
+            }
+
+            TooltipBox(
+                positionProvider = rememberTooltipPositionProvider(
+                    TooltipAnchorPosition.Below,
+                    4.dp
+                ),
+                tooltip = {
+                    PlainTooltip() {
+                        Text(safeStringResource(Strings.reader_ai_title))
+                    }
+                },
+                state = rememberTooltipState()
+            ) {
+                IconWithPaddingM3(
+                    unselectedDrawableRes = Drawables.ai_assistant_24,
+                    selectedDrawableRes = Drawables.ai_assistant_24,
+                    onToggle = onAiAssistantTapped,
+                    isSelected = isAiAssistantShown
+                )
             }
 
             TooltipBox(

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_pdf_reader_title">PDF 阅读器</string>
+    <string name="settings_pdf_reader_native">用原生阅读器打开 PDF</string>
+    <string name="settings_pdf_reader_native_description">原生阅读器（PSPDFKit）滚动和缩放更流畅，选中文字的菜单里有“翻译”和“问 AI”，顶栏有 ✨ 按钮。关闭后 PDF 用网页阅读器打开。</string>
+</resources>

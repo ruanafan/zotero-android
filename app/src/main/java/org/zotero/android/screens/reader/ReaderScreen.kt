@@ -309,8 +309,8 @@ internal fun ReaderScreen(
         ReaderSettingsView(viewState = viewState, viewModel = viewModel)
         ReaderColorPickerView(viewState = viewState, viewModel = viewModel)
         ReaderFilterView(viewState = viewState, viewModel = viewModel)
-        ReaderTranslateView(viewState = viewState, viewModel = viewModel)
-        ReaderAiView(viewState = viewState, viewModel = viewModel)
+        ReaderTranslateView(assistant = viewModel.readerAssistant)
+        ReaderAiView(assistant = viewModel.readerAssistant)
         ReaderPasswordDialog(viewState = viewState, viewModel = viewModel)
         ReaderLoadErrorDialog(viewState = viewState, viewModel = viewModel)
 

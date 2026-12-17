@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,20 +60,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.zotero.android.ai.AiPromptTag
 import org.zotero.android.ai.data.AiSettings
-import org.zotero.android.screens.reader.ReaderViewModel
-import org.zotero.android.screens.reader.ReaderViewState
+import org.zotero.android.screens.reader.assistant.ReaderAssistant
 import org.zotero.android.uicomponents.Strings
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReaderAiView(
-    viewState: ReaderViewState,
-    viewModel: ReaderViewModel,
+    assistant: ReaderAssistant,
 ) {
-    val state = viewState.ai ?: return
+    val state = assistant.ai.collectAsState().value ?: return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
-        onDismissRequest = viewModel::dismissAiAssistant,
+        onDismissRequest = assistant::dismissAiAssistant,
         sheetState = sheetState,
     ) {
         Column(
@@ -83,22 +82,22 @@ internal fun ReaderAiView(
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            Header(state = state, viewModel = viewModel)
+            Header(state = state, assistant = assistant)
             if (state.isEditingSettings) {
                 AiSettingsForm(
                     initial = state.settings,
-                    onSave = viewModel::saveAiSettings,
-                    onCancel = viewModel::toggleAiSettings,
+                    onSave = assistant::saveAiSettings,
+                    onCancel = assistant::toggleAiSettings,
                 )
             } else {
-                Chat(state = state, viewModel = viewModel)
+                Chat(state = state, assistant = assistant)
             }
         }
     }
 }
 
 @Composable
-private fun Header(state: ReaderAiState, viewModel: ReaderViewModel) {
+private fun Header(state: ReaderAiState, assistant: ReaderAssistant) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -118,14 +117,14 @@ private fun Header(state: ReaderAiState, viewModel: ReaderViewModel) {
             }
         }
         if (!state.isEditingSettings && state.messages.isNotEmpty()) {
-            IconButton(onClick = viewModel::clearAiConversation) {
+            IconButton(onClick = assistant::clearAiConversation) {
                 Icon(
                     imageVector = Icons.Filled.Delete,
                     contentDescription = stringResource(Strings.reader_ai_clear),
                 )
             }
         }
-        IconButton(onClick = viewModel::toggleAiSettings) {
+        IconButton(onClick = assistant::toggleAiSettings) {
             Icon(
                 imageVector = Icons.Filled.Settings,
                 contentDescription = stringResource(Strings.reader_ai_settings),
@@ -137,7 +136,7 @@ private fun Header(state: ReaderAiState, viewModel: ReaderViewModel) {
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.Chat(
     state: ReaderAiState,
-    viewModel: ReaderViewModel,
+    assistant: ReaderAssistant,
 ) {
     var input by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -148,7 +147,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Chat(
         }
     }
 
-    ContextBar(state = state, viewModel = viewModel)
+    ContextBar(state = state, assistant = assistant)
 
     LazyColumn(
         modifier = Modifier
@@ -168,7 +167,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Chat(
             }
         }
         items(state.messages, key = { it.id }) { message ->
-            MessageBubble(message = message, viewModel = viewModel)
+            MessageBubble(message = message, assistant = assistant)
         }
     }
 
@@ -188,7 +187,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Chat(
             AssistChip(
                 enabled = !state.isStreaming,
                 onClick = {
-                    viewModel.sendAiMessage(input, tag)
+                    assistant.sendAiMessage(input, tag)
                     input = ""
                 },
                 label = { Text(tag.label) },
@@ -211,14 +210,14 @@ private fun androidx.compose.foundation.layout.ColumnScope.Chat(
         )
         Spacer(Modifier.width(8.dp))
         if (state.isStreaming) {
-            TextButton(onClick = viewModel::stopAiResponse) {
+            TextButton(onClick = assistant::stopAiResponse) {
                 Text(stringResource(Strings.reader_ai_stop))
             }
         } else {
             Button(
                 enabled = input.isNotBlank(),
                 onClick = {
-                    viewModel.sendAiMessage(input)
+                    assistant.sendAiMessage(input)
                     input = ""
                 },
             ) {
@@ -229,7 +228,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Chat(
 }
 
 @Composable
-private fun ContextBar(state: ReaderAiState, viewModel: ReaderViewModel) {
+private fun ContextBar(state: ReaderAiState, assistant: ReaderAssistant) {
     val selection = state.selection
     if (selection != null) {
         Row(
@@ -249,7 +248,7 @@ private fun ContextBar(state: ReaderAiState, viewModel: ReaderViewModel) {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            IconButton(onClick = viewModel::clearAiSelection) {
+            IconButton(onClick = assistant::clearAiSelection) {
                 Icon(
                     imageVector = Icons.Filled.Close,
                     contentDescription = stringResource(Strings.reader_ai_clear),
@@ -292,7 +291,7 @@ private fun ContextBar(state: ReaderAiState, viewModel: ReaderViewModel) {
 }
 
 @Composable
-private fun MessageBubble(message: ReaderAiMessage, viewModel: ReaderViewModel) {
+private fun MessageBubble(message: ReaderAiMessage, assistant: ReaderAssistant) {
     val context = LocalContext.current
     Box(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -328,7 +327,7 @@ private fun MessageBubble(message: ReaderAiMessage, viewModel: ReaderViewModel) 
                     modifier = Modifier.align(Alignment.End),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     onClick = {
-                        viewModel.copyAiMessage(message.id)
+                        assistant.copyAiMessage(message.id)
                         Toast.makeText(context, Strings.reader_translate_copied, Toast.LENGTH_SHORT).show()
                     },
                 ) {

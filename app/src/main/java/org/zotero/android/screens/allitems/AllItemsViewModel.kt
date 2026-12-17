@@ -264,12 +264,21 @@ internal class AllItemsViewModel @Inject constructor(
                     )
                     when (contentType) {
                         "application/pdf" -> {
-                            showReader(
-                                file = file,
-                                key = attachment.key,
-                                parentKey = parentKey,
-                                library = library
-                            )
+                            if (defaults.shouldOpenPdfsInNativeReader()) {
+                                showPdf(
+                                    file = file,
+                                    key = attachment.key,
+                                    parentKey = parentKey,
+                                    library = library
+                                )
+                            } else {
+                                showReader(
+                                    file = file,
+                                    key = attachment.key,
+                                    parentKey = parentKey,
+                                    library = library
+                                )
+                            }
                         }
 
                         "text/html", "application/epub+zip" -> {
